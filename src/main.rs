@@ -5,8 +5,13 @@ mod world;
 use bevy::{
     asset::RenderAssetUsages,
     input::mouse::MouseMotion,
+    math::ops::floor,
     mesh::{Indices, PrimitiveTopology},
     prelude::*,
+    render::{
+        render_resource::{FilterMode, Sampler, SamplerDescriptor},
+        texture::DefaultImageSampler,
+    },
     window::{CursorGrabMode, CursorOptions},
 };
 
@@ -15,6 +20,12 @@ use crate::world::mesh_generator::MeshGenerator;
 fn main() {
     App::new()
         .add_plugins(DefaultPlugins)
+        // .insert_resource(DefaultImageSampler(Sampler {
+        //     mag_filter: FilterMode::Nearest,
+        //     min_filter: FilterMode::Nearest,
+        //     mipmap_filter: FilterMode::Nearest,
+        //     ..default()
+        // }))
         .add_systems(Startup, setup)
         .add_systems(Update, (move_camera, rotate_camera, grab_mouse))
         .run();
@@ -25,9 +36,18 @@ fn rotate_camera(
     mut query: Query<&mut Transform, With<Camera3d>>,
 ) {
     for ev in evr_motion.read() {
+        let x_sensitivity = 0.001;
+        let y_sensitivity = 0.001;
         let mut transform = query.single_mut().unwrap();
-        transform.rotate_y(-ev.delta.x / 1000.0);
-        transform.rotate_local_x(-ev.delta.y / 1000.0);
+        transform.rotate_y(-ev.delta.x * x_sensitivity);
+        // println!("{}", transform.rotation.to_euler(EulerRot::XYZ).0,);
+        // if transform.rotation.to_euler(EulerRot::XYZ).0 - ev.delta.y * y_sensitivity < -PI / 2.0 {
+        //     return;
+        // }
+        // if transform.rotation.to_euler(EulerRot::XYZ).0 - ev.delta.y * y_sensitivity > PI / 2.0 {
+        //     return;
+        // }
+        transform.rotate_local_x(-ev.delta.y * y_sensitivity);
     }
 }
 
@@ -57,7 +77,7 @@ fn move_camera(
     }
 
     let delta = time.delta_secs();
-    let speed = 2.0;
+    let speed = 5.0;
 
     let mut transform = query.single_mut().unwrap();
 
@@ -70,28 +90,47 @@ fn move_camera(
 /// set up a simple 3D scene
 fn setup(
     mut commands: Commands,
+    asset_server: Res<AssetServer>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     // light
-    commands.spawn((
-        PointLight {
-            shadows_enabled: true,
-            ..default()
-        },
-        Transform::from_xyz(4.0, 18.0, 4.0),
-    ));
+    // commands.spawn(SunDisk::EARTH);
+    // commands.spawn((
+    //     DirectionalLight::default(),
+    //     Transform::from_xyz(4.0, 18.0, 4.0).looking_at(Vec3::ZERO, Vec3::Y),
+    // ));
     // camera
-    commands.spawn((Camera3d::default(), Transform::from_xyz(-2.5, 4.5, 9.0)));
     commands.spawn((
-        Mesh3d(meshes.add(create_chunk_mesh())),
-        MeshMaterial3d(materials.add(Color::srgb_u8(124, 144, 255))),
-        Transform::from_xyz(0.0, 0.0, 0.0),
+        Camera3d::default(),
+        Transform::from_xyz(-2.5, 4.5, 9.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
+    // mesh
+    let texture_handle = asset_server.load("images/textures-atlas.png");
+    let material = materials.add(
+        StandardMaterial {
+            // base_color: Color::hsv(32., 360.0, 1.0),
+            base_color_texture: Some(texture_handle.clone()),
+            // double_sided: true,
+            unlit: true,
+            ..default()
+        }, // Color::hsv(32., 360.0, 1.0),
+    );
+    for x in 0..3 {
+        for y in -4..20 {
+            for z in 0..3 {
+                commands.spawn((
+                    Mesh3d(meshes.add(create_chunk_mesh(x, y, z))),
+                    MeshMaterial3d(material.clone()),
+                    Transform::from_xyz((x * 16) as f32, (y * 16) as f32, (z * 16) as f32),
+                ));
+            }
+        }
+    }
 }
 
-fn create_chunk_mesh() -> Mesh {
-    let mut generator = MeshGenerator::new();
+fn create_chunk_mesh(chunk_x: i64, chunk_y: i64, chunk_z: i64) -> Mesh {
+    let mut generator = MeshGenerator::new([chunk_x, chunk_y, chunk_z]);
     for x in 0..16 {
         for z in 0..16 {
             for y in 0..16 {
@@ -130,4 +169,23 @@ fn grab_mouse(
         cursor_options.visible = true;
         cursor_options.grab_mode = CursorGrabMode::None;
     }
+}
+
+fn chunk_at_coords(coords: Vec3) -> (f32, f32, f32) {
+    return (
+        floor(coords.x / 16.),
+        floor(coords.y / 16.),
+        floor(coords.z / 16.),
+    );
+}
+
+const RENDER_DISTANCE: i8 = 3;
+fn calculate_render_distance(player_coords: Vec3) -> (f32, f32, f32, f32) {
+    let chunk = chunk_at_coords(player_coords);
+    return (
+        chunk.0 - RENDER_DISTANCE as f32,
+        chunk.0 + RENDER_DISTANCE as f32,
+        chunk.2 - RENDER_DISTANCE as f32,
+        chunk.2 + RENDER_DISTANCE as f32,
+    );
 }

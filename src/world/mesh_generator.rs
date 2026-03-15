@@ -4,7 +4,11 @@ use crate::world::{
     get_block_type,
 };
 
+const ATLAS_SIZE: (f32, f32) = (128., 64.);
+const DIRT_TILE: (f32, f32) = (7., 40.);
+
 pub struct MeshGenerator {
+    pub coords: [i64; 3],
     pub positions: Vec<[f32; 3]>,
     pub uvs: Vec<[f32; 2]>,
     pub normals: Vec<[f32; 3]>,
@@ -12,8 +16,9 @@ pub struct MeshGenerator {
 }
 
 impl MeshGenerator {
-    pub fn new() -> Self {
+    pub fn new(coords: [i64; 3]) -> Self {
         Self {
+            coords: coords,
             positions: Vec::new(),
             uvs: Vec::new(),
             normals: Vec::new(),
@@ -22,15 +27,23 @@ impl MeshGenerator {
     }
 
     pub fn add_block(&mut self, x: u8, y: u8, z: u8) {
-        let block_type = get_block_type(x, y, z);
+        let block_type = get_block_type(
+            self.coords[0] * 16 + x as i64,
+            self.coords[1] * 16 + y as i64,
+            self.coords[2] * 16 + z as i64,
+        );
 
-        if let BlockType::Air = block_type {
+        if let BlockType::Hollow = block_type {
             return;
         }
 
-        let neighbours = get_neighbour_blocks(x, y, z);
+        let neighbours = get_neighbour_blocks(
+            self.coords[0] * 16 + x as i64,
+            self.coords[1] * 16 + y as i64,
+            self.coords[2] * 16 + z as i64,
+        );
         for (block_type, facing) in neighbours {
-            if let BlockType::Air = block_type {
+            if let BlockType::Hollow = block_type {
                 self.add_quad(x, y, z, facing);
             }
         }
@@ -48,10 +61,7 @@ impl MeshGenerator {
                     .push([x as f32 + 1.0, y as f32, z as f32 + 1.0]);
                 self.positions.push([x as f32 + 1.0, y as f32, z as f32]);
 
-                self.uvs.push([0.0, 1.0]);
-                self.uvs.push([0.5, 0.0]);
-                self.uvs.push([1.0, 0.0]);
-                self.uvs.push([0.5, 1.0]);
+                self.get_uvs_from_atlas(DIRT_TILE, ATLAS_SIZE);
 
                 self.normals.push([0.0, -1.0, 0.0]);
                 self.normals.push([0.0, -1.0, 0.0]);
@@ -75,10 +85,7 @@ impl MeshGenerator {
                 self.positions
                     .push([x as f32, y as f32 + 1.0, z as f32 + 1.0]);
 
-                self.uvs.push([0.0, 1.0]);
-                self.uvs.push([0.5, 0.0]);
-                self.uvs.push([1.0, 0.0]);
-                self.uvs.push([0.5, 1.0]);
+                self.get_uvs_from_atlas(DIRT_TILE, ATLAS_SIZE);
 
                 self.normals.push([0.0, 1.0, 0.0]);
                 self.normals.push([0.0, 1.0, 0.0]);
@@ -100,10 +107,7 @@ impl MeshGenerator {
                 self.positions.push([x as f32, y as f32 + 1.0, z as f32]);
                 self.positions.push([x as f32, y as f32, z as f32]);
 
-                self.uvs.push([0.0, 1.0]);
-                self.uvs.push([0.5, 0.0]);
-                self.uvs.push([1.0, 0.0]);
-                self.uvs.push([0.5, 1.0]);
+                self.get_uvs_from_atlas(DIRT_TILE, ATLAS_SIZE);
 
                 self.normals.push([0.0, 0.0, -1.0]);
                 self.normals.push([0.0, 0.0, -1.0]);
@@ -127,10 +131,7 @@ impl MeshGenerator {
                 self.positions
                     .push([x as f32 + 1.0, y as f32, z as f32 + 1.0]);
 
-                self.uvs.push([0.0, 1.0]);
-                self.uvs.push([0.5, 0.0]);
-                self.uvs.push([1.0, 0.0]);
-                self.uvs.push([0.5, 1.0]);
+                self.get_uvs_from_atlas(DIRT_TILE, ATLAS_SIZE);
 
                 self.normals.push([0.0, 0.0, 1.0]);
                 self.normals.push([0.0, 0.0, 1.0]);
@@ -152,10 +153,7 @@ impl MeshGenerator {
                 self.positions.push([x as f32, y as f32 + 1.0, z as f32]);
                 self.positions.push([x as f32, y as f32, z as f32]);
 
-                self.uvs.push([0.0, 1.0]);
-                self.uvs.push([0.5, 0.0]);
-                self.uvs.push([1.0, 0.0]);
-                self.uvs.push([0.5, 1.0]);
+                self.get_uvs_from_atlas(DIRT_TILE, ATLAS_SIZE);
 
                 self.normals.push([-1.0, 0.0, 0.0]);
                 self.normals.push([-1.0, 0.0, 0.0]);
@@ -179,10 +177,7 @@ impl MeshGenerator {
                 self.positions
                     .push([x as f32 + 1.0, y as f32, z as f32 + 1.0]);
 
-                self.uvs.push([0.0, 1.0]);
-                self.uvs.push([0.5, 0.0]);
-                self.uvs.push([1.0, 0.0]);
-                self.uvs.push([0.5, 1.0]);
+                self.get_uvs_from_atlas((7., 40.), ATLAS_SIZE);
 
                 self.normals.push([1.0, 0.0, 0.0]);
                 self.normals.push([1.0, 0.0, 0.0]);
@@ -198,41 +193,54 @@ impl MeshGenerator {
             }
         }
     }
+
+    fn get_uvs_from_atlas(&mut self, tile_coords: (f32, f32), tiles_in_atlas: (f32, f32)) {
+        let tile_width = 1. / tiles_in_atlas.0;
+        let tile_height = 1. / tiles_in_atlas.1;
+        let offset_x = tile_coords.0 * tile_width;
+        let offset_y = tile_coords.1 * tile_height;
+
+        self.uvs.push([offset_x, offset_y + tile_height]); // Bottom-left
+        self.uvs
+            .push([offset_x + tile_width, offset_y + tile_height]); // Bottom-right
+        self.uvs.push([offset_x + tile_width, offset_y]); // Top-right
+        self.uvs.push([offset_x, offset_y]); // Top-left
+    }
 }
 
-fn get_neighbour_blocks(x: u8, y: u8, z: u8) -> Vec<(BlockType, facing::Facing)> {
+fn get_neighbour_blocks(x: i64, y: i64, z: i64) -> Vec<(BlockType, facing::Facing)> {
     let mut neighbours = Vec::new();
 
-    if x > 0 {
-        neighbours.push((get_block_type(x - 1, y, z), facing::Facing::WEST));
-    } else {
-        neighbours.push((BlockType::Air, facing::Facing::WEST));
-    }
-    if x < 15 {
-        neighbours.push((get_block_type(x + 1, y, z), facing::Facing::EAST));
-    } else {
-        neighbours.push((BlockType::Air, facing::Facing::EAST));
-    }
-    if y > 0 {
-        neighbours.push((get_block_type(x, y - 1, z), facing::Facing::DOWN));
-    } else {
-        neighbours.push((BlockType::Air, facing::Facing::DOWN));
-    }
-    if y < 15 {
-        neighbours.push((get_block_type(x, y + 1, z), facing::Facing::UP));
-    } else {
-        neighbours.push((BlockType::Air, facing::Facing::UP));
-    }
-    if z > 0 {
-        neighbours.push((get_block_type(x, y, z - 1), facing::Facing::NORTH));
-    } else {
-        neighbours.push((BlockType::Air, facing::Facing::NORTH));
-    }
-    if z < 15 {
-        neighbours.push((get_block_type(x, y, z + 1), facing::Facing::SOUTH));
-    } else {
-        neighbours.push((BlockType::Air, facing::Facing::SOUTH));
-    }
+    // if x > 0 {
+    neighbours.push((get_block_type(x as i64 - 1, y, z), facing::Facing::WEST));
+    // } else {
+    //     neighbours.push((BlockType::Hollow, facing::Facing::WEST));
+    // }
+    // if x < 15 {
+    neighbours.push((get_block_type(x as i64 + 1, y, z), facing::Facing::EAST));
+    // } else {
+    //     neighbours.push((BlockType::Hollow, facing::Facing::EAST));
+    // }
+    // if y > 0 {
+    neighbours.push((get_block_type(x, y as i64 - 1, z), facing::Facing::DOWN));
+    // } else {
+    //     neighbours.push((BlockType::Hollow, facing::Facing::DOWN));
+    // }
+    // if y < 15 {
+    neighbours.push((get_block_type(x, y as i64 + 1, z), facing::Facing::UP));
+    // } else {
+    //     neighbours.push((BlockType::Hollow, facing::Facing::UP));
+    // }
+    // if z > 0 {
+    neighbours.push((get_block_type(x, y, z as i64 - 1), facing::Facing::NORTH));
+    // } else {
+    //     neighbours.push((BlockType::Hollow, facing::Facing::NORTH));
+    // }
+    // if z < 15 {
+    neighbours.push((get_block_type(x, y, z as i64 + 1), facing::Facing::SOUTH));
+    // } else {
+    //     neighbours.push((BlockType::Hollow, facing::Facing::SOUTH));
+    // }
 
     return neighbours;
 }
